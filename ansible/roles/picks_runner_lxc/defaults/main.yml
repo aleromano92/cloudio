@@ -1,0 +1,5 @@
+---
+picks_runner_registration_token: ""
+picks_runner_url: "https://github.com/{{ picks_runner_repo }}"
+picks_runner_unit: "actions.runner.{{ picks_runner_repo | regex_replace('[^0-9A-Za-z._-]', '-') }}.{{ picks_runner_hostname }}.service"
+picks_runner_tarball_url: "https://github.com/actions/runner/releases/download/v{{ picks_runner_version }}/actions-runner-linux-x64-{{ picks_runner_version }}.tar.gz"

@@ -1,0 +1,4 @@
+---
+- name: Load the picks-runner firewall
+  ansible.builtin.command: "pct exec {{ picks_runner_ctid }} -- systemctl reload-or-restart nftables.service"
+  changed_when: true

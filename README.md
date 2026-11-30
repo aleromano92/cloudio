@@ -38,6 +38,7 @@ One Proxmox node (`pve`) hosting:
 | `homeassistant` | VM (HAOS, 2 GB / 2 vCPU) | Home Assistant OS with Supervisor + add-ons |
 | `media` | LXC (Docker) | Jellyfin, Sonarr, Radarr, Lidarr, Prowlarr, qBittorrent, and Caddy (HTTPS for Jellyfin from the internet) via `docker-compose` |
 | `unifi` | LXC (Docker) | UniFi Network Application + a dedicated MongoDB (controller for the U7 Pro Wall APs) |
+| `picks-runner` | LXC (no Docker, 1 core / 1 GB) | GitHub Actions runner for aleromano.com's Weekly Picks collect job; reaches the internet but not the LAN |
 
 Room is reserved for a 4th guest later: the personal-cloud phase (documents + photos, with real redundancy).
 
@@ -52,6 +53,7 @@ Static IPs on the infrastructure; DHCP reservations for everything else.
 | `media` | `192.168.7.12` | see [Media stack](#media-stack) |
 | `unifi` | `192.168.7.13` | `https://192.168.7.13:8443` |
 | `stagista` | `192.168.7.14` | none: `ssh aromano@192.168.7.14`, or Remote Control from claude.ai/code and the Claude app |
+| `picks-runner` | `192.168.7.15` | none, and no SSH: `pct enter 115` on `pve` |
 
 The same addresses work away from home with Tailscale on: `pve` advertises
 `192.168.7.0/24` as a subnet route. That needs IP forwarding on `pve`, set in
@@ -85,6 +87,7 @@ cloudio/
 │       ├── haos_vm/            # download HAOS image, qm create/import, start
 │       ├── media_lxc/          # pct create, install Docker, deploy the compose stack
 │       ├── unifi_lxc/          # pct create, install Docker, deploy UniFi + Mongo
+│       ├── picks_runner_lxc/   # pct create, GitHub Actions runner, nftables egress firewall
 │       ├── signal_monitor/     # 5G signal + speedtest sampling, band scheduling, uplink watchdog
 │       └── ddns/               # keeps jellyfin. and home.aleromano.com pointing at the home IP (Vercel DNS)
 ├── tools/
@@ -203,8 +206,9 @@ blocks boot) and remounted by a udev rule if they drop off USB and come back:
 ansible-playbook site.yml --ask-vault-pass --tags storage,backup
 ```
 
-**Backups.** `cloudio-backup.timer` runs `vzdump` of every guest (HA VM 110,
-media 112, unifi 113, stagista 114) at 02:30 into the Proxmox storage
+**Backups.** `cloudio-backup.timer` runs `vzdump` of every guest that holds
+state (HA VM 110, media 112, unifi 113, stagista 114; not `picks-runner`,
+which the playbook rebuilds) at 02:30 into the Proxmox storage
 `archive-backup`, which keeps 7 daily, 4 weekly and 3 monthly dumps (about
 15 GB a night, ~200 GB in all). They show up under that storage in the web UI
 with a Restore button. The storage has `is_mountpoint` set, so with the archive
@@ -495,6 +499,48 @@ run by a person typing it.
   prompt (`claude remote-control`, then Ctrl+C). The role enables a folder's
   service once Claude is signed in and that folder trusted; until the Remote
   Control prompt is accepted, the service exits and retries every 30 s.
+
+### picks-runner (GitHub Actions runner for Weekly Picks)
+
+An LXC (`picks_runner_lxc` role, Debian 13, no Docker, 1 core and 1 GB) with a
+GitHub Actions self-hosted runner for `aleromano92/aleromano.com`, labelled
+`picks-home`. It runs one job: Weekly Picks' *collect*, which fetches public
+feeds and pages. Cloudflare answers GitHub's own runners on `*.substack.com`
+with a `403` challenge, while the home line gets `200`
+([ADR-0025](docs/adr/0025-weekly-picks-collect-runs-on-a-runner-at-home.md)).
+The job checks out the repo, runs `npm ci`, fetches, and uploads an
+artifact. **No secret reaches this runner**: the Claude agent, its token and
+the PAT stay on GitHub's runners.
+
+- **The firewall** (nftables, inside the container) lets it reach DNS on the
+  router and the internet. Nothing on the LAN, Tailscale or link-local, and
+  no IPv6 at all. Nothing gets in either. There is no SSH server, so
+  administer it with `pct enter 115` on `pve`. The runner's service won't
+  start without the firewall. Every playbook run checks that `pve` doesn't
+  answer from inside; if it does, the run stops the runner and fails.
+- **Register it** on the first run, or after a rebuild. The token is
+  single-use, valid for an hour, and never goes into git or the vault.
+  Without one, the role stops and prints the `gh` command:
+  ```bash
+  gh api -X POST repos/aleromano92/aleromano.com/actions/runners/registration-token --jq .token
+  cd ansible
+  ansible-playbook site.yml --ask-vault-pass --tags picks-runner -e picks_runner_registration_token=<token>
+  ```
+- **Re-register it** when GitHub has dropped it, which happens after 14 days
+  offline. Delete the registration, then register as above; `--replace`
+  takes the name back:
+  ```bash
+  ssh root@192.168.7.10 pct exec 115 -- rm /opt/actions-runner/.runner
+  ```
+- **No backup**: it holds no state. To rebuild it, run
+  `pct stop 115 && pct destroy 115` on `pve`, then register it as above.
+- **Updates.** The runner updates itself; `picks_runner_version` only pins
+  the first install. `unattended-upgrades` installs Debian's stable and
+  security updates.
+- Its log: `pct exec 115 -- journalctl -u actions.runner.aleromano92-aleromano.com.picks-runner`.
+- **Set by hand, on GitHub:** the repo is public, so *Settings → Actions →
+  General → Require approval for all external contributors* must stay on.
+  Otherwise a fork's pull request could run its code here.
 
 ---
 

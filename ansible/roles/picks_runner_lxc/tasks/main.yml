@@ -1,0 +1,261 @@
+---
+- name: Provision the picks-runner LXC (no Docker)
+  ansible.builtin.import_role:
+    name: docker_lxc
+    allow_duplicates: true
+  vars:
+    docker_lxc_with_docker: false
+    docker_lxc_features: "{{ picks_runner_lxc_features }}"
+    docker_lxc_template_file: "{{ lxc_template_file_debian13 }}"
+    docker_lxc_ctid: "{{ picks_runner_ctid }}"
+    docker_lxc_hostname: "{{ picks_runner_hostname }}"
+    docker_lxc_cores: "{{ picks_runner_lxc_cores }}"
+    docker_lxc_memory: "{{ picks_runner_lxc_memory }}"
+    docker_lxc_swap: "{{ picks_runner_lxc_swap }}"
+    docker_lxc_disk_gb: "{{ picks_runner_lxc_disk_gb }}"
+    docker_lxc_storage: "{{ picks_runner_lxc_storage }}"
+    docker_lxc_bridge: "{{ picks_runner_lxc_bridge }}"
+    docker_lxc_ip: "{{ picks_runner_lxc_ip }}"
+
+- name: Install the picks-runner packages and remove the SSH server
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ picks_runner_ctid | string }}"
+      - --
+      - bash
+      - -euc
+      - |
+        export DEBIAN_FRONTEND=noninteractive
+        changed=UNCHANGED
+        need=""
+        for p in git curl ca-certificates tar nftables unattended-upgrades libicu76 libkrb5-3 zlib1g libssl3t64 liblttng-ust1t64; do
+          dpkg -s "$p" >/dev/null 2>&1 || need="$need $p"
+        done
+        if [ -n "$need" ]; then
+          apt-get update -q && apt-get install -y -q $need >/dev/null
+          changed=CHANGED
+        fi
+        if dpkg -s openssh-server >/dev/null 2>&1; then
+          apt-get purge -y -q openssh-server >/dev/null
+          changed=CHANGED
+        fi
+        echo $changed
+  register: picks_runner_packages
+  changed_when: "picks_runner_packages.stdout | trim == 'CHANGED'"
+
+- name: Create the runner user
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ picks_runner_ctid | string }}"
+      - --
+      - bash
+      - -euc
+      - |
+        id {{ picks_runner_user }} >/dev/null 2>&1 && { echo UNCHANGED; exit 0; }
+        useradd --system --create-home --shell /bin/bash {{ picks_runner_user }}
+        echo CHANGED
+  register: picks_runner_useradd
+  changed_when: "picks_runner_useradd.stdout | trim == 'CHANGED'"
+
+- name: Write the egress firewall's ruleset
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ picks_runner_ctid | string }}"
+      - --
+      - bash
+      - -euc
+      - |
+        new=$(mktemp)
+        trap 'rm -f "$new"' EXIT
+        printf '%s' '{{ picks_runner_ruleset | b64encode }}' | base64 -d > "$new"
+        if [ -f /etc/nftables.conf ] && cmp -s "$new" /etc/nftables.conf; then echo UNCHANGED; exit 0; fi
+        nft --check --file "$new" || { echo "the ruleset does not load in CT {{ picks_runner_ctid }}; /etc/nftables.conf is unchanged"; exit 1; }
+        install -m 0755 -o root -g root "$new" /etc/nftables.conf
+        echo CHANGED
+  vars:
+    picks_runner_ruleset: "{{ lookup('ansible.builtin.template', 'nftables.conf.j2') }}"
+  register: picks_runner_ruleset_file
+  changed_when: "picks_runner_ruleset_file.stdout | trim == 'CHANGED'"
+  notify: Load the picks-runner firewall
+
+- name: Load the egress firewall at every boot
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ picks_runner_ctid | string }}"
+      - --
+      - bash
+      - -euc
+      - |
+        if systemctl is-enabled --quiet nftables.service && systemctl is-active --quiet nftables.service; then echo UNCHANGED; exit 0; fi
+        systemctl enable nftables.service >/dev/null 2>&1
+        echo CHANGED
+  register: picks_runner_nftables_unit
+  changed_when: "picks_runner_nftables_unit.stdout | trim == 'CHANGED'"
+  notify: Load the picks-runner firewall
+
+- name: Load the firewall before anything else runs in the LXC
+  ansible.builtin.meta: flush_handlers
+
+- name: Check the firewall is loaded and keeps the LAN out of reach
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ picks_runner_ctid | string }}"
+      - --
+      - bash
+      - -uc
+      - |
+        refuse() { systemctl stop '{{ picks_runner_unit }}' >/dev/null 2>&1 || true; echo "$1. The runner is stopped until the firewall works."; exit 1; }
+        systemctl is-active --quiet nftables.service || refuse "nftables.service is not active (pct exec {{ picks_runner_ctid }} -- journalctl -u nftables)"
+        nft list table inet picks_runner >/dev/null 2>&1 || refuse "the picks_runner table is not loaded"
+        if timeout 3 bash -c '</dev/tcp/{{ pve_ip }}/8006' 2>/dev/null; then refuse "{{ pve_ip }}:8006 answered, so the LAN is reachable"; fi
+        echo OK
+  changed_when: false
+
+- name: Write the picks-runner config files
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ picks_runner_ctid | string }}"
+      - --
+      - bash
+      - -euc
+      - |
+        new=$(mktemp)
+        trap 'rm -f "$new"' EXIT
+        printf '%s' '{{ item.content | b64encode }}' | base64 -d > "$new"
+        mkdir -p "$(dirname '{{ item.path }}')"
+        if [ -f '{{ item.path }}' ] && cmp -s "$new" '{{ item.path }}'; then echo UNCHANGED; exit 0; fi
+        install -m 0644 -o root -g root "$new" '{{ item.path }}'
+        echo CHANGED
+  loop:
+    - path: /etc/apt/apt.conf.d/20auto-upgrades
+      content: "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n"
+    - path: "/etc/systemd/system/{{ picks_runner_unit }}.d/firewall.conf"
+      content: "[Unit]\nRequires=nftables.service\nAfter=nftables.service\n"
+  loop_control:
+    label: "{{ item.path }}"
+  register: picks_runner_files
+  changed_when: "picks_runner_files.stdout | trim == 'CHANGED'"
+
+- name: Install the GitHub Actions runner {{ picks_runner_version }}
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ picks_runner_ctid | string }}"
+      - --
+      - bash
+      - -euc
+      - |
+        d={{ picks_runner_dir }}
+        [ -x "$d/config.sh" ] && { echo UNCHANGED; exit 0; }
+        f=$(mktemp)
+        trap 'rm -f "$f"' EXIT
+        curl -fsSL --retry 3 -o "$f" '{{ picks_runner_tarball_url }}'
+        echo "{{ picks_runner_sha256 }}  $f" | sha256sum --check --strict --quiet - ||
+          { echo "the runner tarball's SHA-256 is not picks_runner_sha256: nothing was installed"; exit 1; }
+        install -d -m 0755 "$d"
+        tar -xzf "$f" -C "$d"
+        chown -R {{ picks_runner_user }}:{{ picks_runner_user }} "$d"
+        echo CHANGED
+  register: picks_runner_install
+  changed_when: "picks_runner_install.stdout | trim == 'CHANGED'"
+
+- name: Check whether the runner is registered with GitHub
+  ansible.builtin.command: "pct exec {{ picks_runner_ctid }} -- test -f {{ picks_runner_dir }}/.runner"
+  register: picks_runner_registered
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Stop for a registration token
+  ansible.builtin.fail:
+    msg: >-
+      The runner in CT {{ picks_runner_ctid }} is not registered with GitHub. Get a token
+      (single use, valid for an hour) with
+      `gh api -X POST repos/{{ picks_runner_repo }}/actions/runners/registration-token --jq .token`
+      and re-run with -e picks_runner_registration_token=<token>.
+  when:
+    - picks_runner_registered.rc != 0
+    - picks_runner_registration_token | length == 0
+
+- name: Register the runner with GitHub
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ picks_runner_ctid | string }}"
+      - --
+      - su
+      - "-"
+      - "{{ picks_runner_user }}"
+      - -c
+      - >-
+        cd {{ picks_runner_dir }} && ./config.sh --unattended
+        --url {{ picks_runner_url }}
+        --token {{ picks_runner_registration_token | quote }}
+        --name {{ picks_runner_hostname }}
+        --labels {{ picks_runner_labels | join(',') }}
+        --work _work
+        --replace
+  register: picks_runner_config
+  when: picks_runner_registered.rc != 0
+  failed_when: false
+  no_log: true
+
+- name: Say why the registration failed
+  ansible.builtin.fail:
+    msg: >-
+      config.sh exited {{ picks_runner_config.rc }}:
+      {{ (picks_runner_config.stdout ~ ' ' ~ picks_runner_config.stderr) | replace(picks_runner_registration_token, '<token>') | trim }}
+  when:
+    - picks_runner_config.rc is defined
+    - picks_runner_config.rc != 0
+
+- name: Install the runner's service and keep it running
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ picks_runner_ctid | string }}"
+      - --
+      - bash
+      - -euc
+      - |
+        cd {{ picks_runner_dir }}
+        unit='{{ picks_runner_unit }}'
+        registered_now={{ (picks_runner_registered.rc != 0) | ternary('yes', 'no') }}
+        changed=UNCHANGED
+        if [ ! -f "/etc/systemd/system/$unit" ]; then
+          ./svc.sh install {{ picks_runner_user }} >/dev/null
+          changed=CHANGED
+        fi
+        [ "$(cat .service)" = "$unit" ] || { echo "svc.sh named the unit $(cat .service), not $unit: fix picks_runner_unit"; exit 1; }
+        systemctl daemon-reload
+        if [ "$registered_now" = yes ]; then
+          systemctl restart "$unit"
+          changed=CHANGED
+        fi
+        systemctl is-enabled --quiet "$unit" || { systemctl enable "$unit" >/dev/null 2>&1; changed=CHANGED; }
+        systemctl is-active --quiet "$unit" || { systemctl start "$unit"; changed=CHANGED; }
+        echo $changed
+  register: picks_runner_service
+  changed_when: "picks_runner_service.stdout | trim == 'CHANGED'"
+
+- name: What the runner serves
+  ansible.builtin.debug:
+    msg:
+      - "{{ picks_runner_hostname }} takes jobs from {{ picks_runner_url }} labelled self-hosted, Linux, X64, {{ picks_runner_labels | join(', ') }}."
+      - "Its log: pct exec {{ picks_runner_ctid }} -- journalctl -u {{ picks_runner_unit }}"
+      - "The repo is public: keep Settings > Actions > General > 'Require approval for all external contributors' set (ADR-0025)."

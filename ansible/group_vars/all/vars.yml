@@ -56,6 +56,7 @@ tailscale_extra_args: "--accept-dns=false"
 
 lxc_template_storage: "local"
 lxc_template_file: "debian-12-standard_12.12-1_amd64.tar.zst"
+lxc_template_file_debian13: "debian-13-standard_13.6-1_amd64.tar.zst"
 
 haos_vmid: 110
 haos_vm_name: "homeassistant"
@@ -162,7 +163,7 @@ stagista_lxc_disk_gb: 40
 stagista_lxc_storage: "local-lvm"
 stagista_lxc_bridge: "vmbr0"
 stagista_lxc_ip: "192.168.7.14/24"
-stagista_template_file: "debian-13-standard_13.6-1_amd64.tar.zst"
+stagista_template_file: "{{ lxc_template_file_debian13 }}"
 stagista_user: "aromano"
 stagista_workdir: "/home/{{ stagista_user }}/code"
 stagista_rc_projects:
@@ -177,6 +178,31 @@ stagista_authorized_keys:
   - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFWOlwyVgrOCbpi+5VjpvzEKp0IvG080gKC8x7Fthmu macbook"
 stagista_hetzner_host: "188.245.236.17"
 stagista_hetzner_user: "axel"
+
+picks_runner_ctid: 115
+picks_runner_hostname: "picks-runner"
+picks_runner_lxc_cores: 1
+picks_runner_lxc_memory: 1024
+picks_runner_lxc_swap: 512
+picks_runner_lxc_disk_gb: 10
+picks_runner_lxc_storage: "local-lvm"
+picks_runner_lxc_bridge: "vmbr0"
+picks_runner_lxc_ip: "192.168.7.15/24"
+picks_runner_lxc_features: "nesting=1"
+picks_runner_repo: "aleromano92/aleromano.com"
+picks_runner_labels: ["picks-home"]
+picks_runner_user: "runner"
+picks_runner_dir: "/opt/actions-runner"
+picks_runner_version: "2.338.2"
+picks_runner_sha256: "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40"
+picks_runner_blocked_ipv4:
+  - "10.0.0.0/8"
+  - "172.16.0.0/12"
+  - "192.168.0.0/16"
+  - "100.64.0.0/10"
+  - "169.254.0.0/16"
+  - "224.0.0.0/4"
+  - "255.255.255.255/32"
 
 signal_monitor_enabled: true
 signal_monitor_on_calendar: "*-*-* *:57:00"
