@@ -1,3 +1,4 @@
 ---
 docker_lxc_with_docker: true
+docker_lxc_features: "nesting=1,keyctl=1,fuse=1"
 docker_lxc_template_file: "{{ lxc_template_file }}"

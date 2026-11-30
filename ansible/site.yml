@@ -18,3 +18,5 @@
       tags: ["monitoring"]
     - role: ddns
       tags: ["ddns"]
+    - role: picks_runner_lxc
+      tags: ["picks-runner", "guests"]

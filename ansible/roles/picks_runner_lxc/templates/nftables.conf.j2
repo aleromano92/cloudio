@@ -1,0 +1,27 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible (picks_runner_lxc role).
+
+flush ruleset
+
+table inet picks_runner {
+	set lan_ipv4 {
+		type ipv4_addr
+		flags interval
+		elements = { {{ picks_runner_blocked_ipv4 | join(', ') }} }
+	}
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept
+		ct state established,related accept
+	}
+
+	chain output {
+		type filter hook output priority filter; policy accept;
+		oif "lo" accept
+		ct state established,related accept
+		ip daddr { {{ dns_nameservers | join(', ') }} } meta l4proto { tcp, udp } th dport 53 accept
+		ip daddr @lan_ipv4 drop
+		meta nfproto ipv6 reject with icmpx admin-prohibited
+	}
+}

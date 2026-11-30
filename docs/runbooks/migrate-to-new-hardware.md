@@ -13,7 +13,9 @@ downloads** — *provided backups are current*.
    drive UUID, any MAC-derived values.
 3. From the laptop: `ssh-copy-id root@<new-ip>`.
 4. `ansible-playbook site.yml --ask-vault-pass` — recreates the HAOS VM + both
-   LXCs, installs Docker/UniFi, pulls images.
+   LXCs, installs Docker/UniFi, pulls images. It then stops at its last role,
+   `picks_runner_lxc`, for a runner registration token: get one and re-run
+   with `--tags picks-runner` (README, "picks-runner").
 5. **Re-attach the same external USB media drive.** Media does not move — zero copy.
 6. **Restore state** (see `restore-from-backup.md`):
    - Home Assistant: restore the HA backup `.tar`.

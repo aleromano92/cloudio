@@ -1,15 +1,18 @@
 # 0020 — Guests are converged with `pct` and `qm`, not only created
 
-Applies to: the `docker_lxc`, `media_lxc`, `unifi_lxc`, `stagista_lxc` and
-`haos_vm` roles, and the `lxc_template_*` and per-guest sizing variables.
+Applies to: the `docker_lxc`, `media_lxc`, `unifi_lxc`, `stagista_lxc`,
+`picks_runner_lxc` and `haos_vm` roles, and the `lxc_template_*` and
+per-guest sizing variables.
 ADR-0003 records why Ansible drives the native CLIs.
 
 **One role per kind of guest.** `docker_lxc` builds one unprivileged LXC
 running a compose stack. `media_lxc` and `unifi_lxc` import it and keep only
 their own steps. `stagista_lxc` imports it with `docker_lxc_with_docker:
 false`, which skips the AppArmor exception (ADR-0008), the Docker install and
-the stack. The HAOS VM is built with `qm` directly, because importing a qcow2
-image has no Ansible module equivalent.
+the stack. `picks_runner_lxc` does the same, and sets `docker_lxc_features`
+to keep nesting but not Docker's `keyctl` and `fuse` (ADR-0025). The HAOS VM
+is built with `qm` directly, because importing a qcow2 image has no Ansible
+module equivalent.
 
 **`pct create` sets some things only once, so later runs converge them.**
 - **Network:** `net0` is rewritten when its IP or gateway differ from
@@ -40,7 +43,8 @@ image has no Ansible module equivalent.
 **Base images.** LXCs default to Debian 12, deliberately not 13: trixie dropped
 openjdk-17, which UniFi needs, and MongoDB's apt repo lags new Debian
 codenames. stagista is on Debian 13: it needs neither, and 13's Python runs
-current Ansible, matching a laptop's. The point release is bumped from
+current Ansible, matching a laptop's. picks-runner is on Debian 13 too, from
+the same `lxc_template_file_debian13`. The point release is bumped from
 `pveam available --section system`.
 
 **Sizing, and what set it.**

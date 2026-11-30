@@ -29,7 +29,7 @@
       --rootfs {{ docker_lxc_storage }}:{{ docker_lxc_disk_gb }}
       --net0 name=eth0,bridge={{ docker_lxc_bridge }},ip={{ docker_lxc_ip }},gw={{ pve_gateway }}
       --nameserver {{ dns_nameservers[0] }}
-      --features nesting=1,keyctl=1,fuse=1
+      {{ ('--features ' ~ docker_lxc_features) if docker_lxc_features else '' }}
       --unprivileged 1
       --onboot 1
       {{ docker_lxc_create_args | default('') }}

@@ -12,6 +12,7 @@
 | `homeassistant` VM | HA native backup `.tar` + weekly full `vzdump` | Local backup partition + `restic` → Hetzner |
 | Proxmox host | `/etc/pve`, `/etc/network/interfaces`, `/etc/modprobe.d`, fstab/mount units | `restic` → Hetzner |
 | Media library | *nothing — disposable* | — |
+| `picks-runner` LXC | *nothing — stateless; the playbook rebuilds it* | — |
 
 Retention: 7 daily / 4 weekly. `restic` password is in `ansible/group_vars/all/vault.yml`.
 
