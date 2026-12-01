@@ -1,0 +1,15 @@
+# Managed by Ansible (stagista_lxc role).
+[Unit]
+Description=Start this week's Weekly Picks run on GitHub
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=2h
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+User={{ stagista_user }}
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/gh workflow run weekly-picks.yml --repo {{ stagista_weekly_picks_repo }}
+Restart=on-failure
+RestartSec=10min
