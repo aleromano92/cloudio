@@ -28,7 +28,7 @@
       - |
         export DEBIAN_FRONTEND=noninteractive
         need=""
-        for p in git tmux curl jq pipx openssh-server sudo ca-certificates locales; do
+        for p in git tmux curl jq pipx openssh-server sudo ca-certificates locales gh; do
           dpkg -s "$p" >/dev/null 2>&1 || need="$need $p"
         done
         [ -z "$need" ] && { echo UNCHANGED; exit 0; }
@@ -104,6 +104,14 @@
       owner: "{{ stagista_user }}"
     - path: /etc/systemd/system/claude-remote-control@.service
       content: "{{ lookup('ansible.builtin.template', 'claude-remote-control@.service.j2') }}"
+      mode: "0644"
+      owner: root
+    - path: /etc/systemd/system/weekly-picks-dispatch.service
+      content: "{{ lookup('ansible.builtin.template', 'weekly-picks-dispatch.service.j2') }}"
+      mode: "0644"
+      owner: root
+    - path: /etc/systemd/system/weekly-picks-dispatch.timer
+      content: "{{ lookup('ansible.builtin.template', 'weekly-picks-dispatch.timer.j2') }}"
       mode: "0644"
       owner: root
   loop_control:
@@ -248,6 +256,24 @@
         echo $changed
   register: stagista_rc
   changed_when: "'CHANGED' in stagista_rc.stdout_lines"
+
+- name: Start the Weekly Picks run from stagista on Tuesdays once gh is logged in
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ stagista_ctid | string }}"
+      - --
+      - bash
+      - -euc
+      - |
+        systemctl daemon-reload
+        if ! su - {{ stagista_user }} -c 'NO_TMUX=1 gh auth status --hostname github.com' >/dev/null 2>&1; then echo NOT_READY; exit 0; fi
+        if systemctl is-enabled --quiet weekly-picks-dispatch.timer && systemctl is-active --quiet weekly-picks-dispatch.timer; then echo UNCHANGED; exit 0; fi
+        systemctl enable --now weekly-picks-dispatch.timer >/dev/null
+        echo CHANGED
+  register: stagista_weekly_picks
+  changed_when: "stagista_weekly_picks.stdout | trim == 'CHANGED'"
 
 - name: Restart the Remote Control servers after their unit changed
   ansible.builtin.command: "pct exec {{ stagista_ctid }} -- systemctl try-restart 'claude-remote-control@*'"

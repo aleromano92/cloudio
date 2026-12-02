@@ -178,6 +178,8 @@ stagista_authorized_keys:
   - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFWOlwyVgrOCbpi+5VjpvzEKp0IvG080gKC8x7Fthmu macbook"
 stagista_hetzner_host: "188.245.236.17"
 stagista_hetzner_user: "axel"
+stagista_weekly_picks_repo: "aleromano92/aleromano.com"
+stagista_weekly_picks_on_calendar: "Tue *-*-* 06:17:00 Europe/Rome"
 
 picks_runner_ctid: 115
 picks_runner_hostname: "picks-runner"

@@ -499,6 +499,15 @@ run by a person typing it.
   prompt (`claude remote-control`, then Ctrl+C). The role enables a folder's
   service once Claude is signed in and that folder trusted; until the Remote
   Control prompt is accepted, the service exits and retries every 30 s.
+- **Weekly Picks starts here.** A timer runs `gh workflow run weekly-picks.yml`
+  on aleromano.com every Tuesday at 06:17 Rome time, because GitHub's own cron
+  for that workflow runs hours late or not at all. `Persistent=true` catches up
+  a missed Tuesday when stagista comes back. The workflow drafts each week
+  once, so its cron, kept as a fallback, adds no second PR. A failed dispatch
+  retries every 10 minutes. Once, by hand: `gh auth login` as `aromano` (the
+  role enables the timer only after `gh auth status` passes). Check it with
+  `systemctl list-timers weekly-picks-dispatch.timer` and
+  `journalctl -u weekly-picks-dispatch`.
 
 ### picks-runner (GitHub Actions runner for Weekly Picks)
 
