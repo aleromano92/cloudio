@@ -166,6 +166,7 @@ stagista_lxc_ip: "192.168.7.14/24"
 stagista_template_file: "{{ lxc_template_file_debian13 }}"
 stagista_user: "aromano"
 stagista_workdir: "/home/{{ stagista_user }}/code"
+stagista_node_major: 26
 stagista_rc_projects:
   - aleromano.com
   - cloudio
