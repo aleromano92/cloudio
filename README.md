@@ -499,6 +499,9 @@ run by a person typing it.
   prompt (`claude remote-control`, then Ctrl+C). The role enables a folder's
   service once Claude is signed in and that folder trusted; until the Remote
   Control prompt is accepted, the service exits and retries every 30 s.
+- **Node.js** comes from NodeSource, on the major in `stagista_node_major`
+  (26, the one aleromano.com ships). To move to a new major, change the
+  variable and re-run the playbook.
 - **Weekly Picks starts here.** A timer runs `gh workflow run weekly-picks.yml`
   on aleromano.com every Tuesday at 06:17 Rome time, because GitHub's own cron
   for that workflow runs hours late or not at all. `Persistent=true` catches up

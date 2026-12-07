@@ -114,6 +114,14 @@
       content: "{{ lookup('ansible.builtin.template', 'weekly-picks-dispatch.timer.j2') }}"
       mode: "0644"
       owner: root
+    - path: /etc/apt/sources.list.d/nodesource.sources
+      content: "{{ lookup('ansible.builtin.template', 'nodesource.sources.j2') }}"
+      mode: "0644"
+      owner: root
+    - path: /etc/apt/preferences.d/nodejs
+      content: "{{ lookup('ansible.builtin.template', 'nodejs.pref.j2') }}"
+      mode: "0644"
+      owner: root
   loop_control:
     label: "{{ item.path }}"
   register: stagista_files
@@ -124,6 +132,25 @@
     pct exec {{ stagista_ctid }} -- bash -c
     'systemctl reset-failed ssh.service; if systemctl is-active --quiet ssh.service; then systemctl reload ssh.service; fi'
   when: stagista_files.results | selectattr('item.path', 'equalto', '/etc/ssh/sshd_config.d/stagista.conf') | selectattr('changed') | list | length > 0
+
+- name: Install Node.js from NodeSource
+  ansible.builtin.command:
+    argv:
+      - pct
+      - exec
+      - "{{ stagista_ctid | string }}"
+      - --
+      - bash
+      - -euc
+      - |
+        export DEBIAN_FRONTEND=noninteractive
+        key=/etc/apt/keyrings/nodesource.asc
+        if [ -s "$key" ] && node --version 2>/dev/null | grep -q '^v{{ stagista_node_major }}\.'; then echo UNCHANGED; exit 0; fi
+        mkdir -p /etc/apt/keyrings
+        [ -s "$key" ] || curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o "$key"
+        apt-get update -q >/dev/null && apt-get install -y -q nodejs >/dev/null && echo CHANGED
+  register: stagista_node
+  changed_when: "stagista_node.stdout | trim == 'CHANGED'"
 
 - name: Fix ownership of the stagista user's .ssh directory
   ansible.builtin.command: "pct exec {{ stagista_ctid }} -- bash -c 'chown {{ stagista_user }}: /home/{{ stagista_user }}/.ssh && chmod 700 /home/{{ stagista_user }}/.ssh'"

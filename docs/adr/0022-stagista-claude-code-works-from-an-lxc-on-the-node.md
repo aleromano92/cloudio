@@ -21,6 +21,13 @@ stored there: playbooks are still run by a person typing it.
 - **Ansible:** installed with `pipx`, not Debian's package. Debian's Ansible
   lags, and the playbooks are written against the current release, as run from
   a laptop.
+- **Node.js:** from NodeSource, on the major in `stagista_node_major`, not
+  Debian's package. The repos worked on here pin a Node major (aleromano.com
+  ships the one in its Dockerfile and runs its tests on it), and Debian's
+  package stays on one major for the life of the release. An apt pin makes
+  NodeSource's `nodejs` win over Debian's. Changing the variable and re-running
+  the role moves to the new major. It was first installed by hand, so a
+  rebuilt stagista came up without Node.
 - **Repos** live in `~/code`, not the home folder. Claude Code never remembers
   trust for a home folder, and a Remote Control server has no terminal to ask
   on.
