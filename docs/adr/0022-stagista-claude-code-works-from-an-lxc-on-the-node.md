@@ -39,6 +39,14 @@ stored there: playbooks are still run by a person typing it.
     only crash-loop.
   - No idle session is pre-created per server: three would sit in RAM for
     nothing.
+  - Each runs with `OOMPolicy=continue`. When the kernel kills a heavy job a
+    session started, the unit keeps running. Under systemd's default the unit
+    stops, and every session it serves ends with it.
+- **Memory:** 8 GB RAM and 2 GB swap. Sessions run heavy jobs: builds,
+  browser tests, a local image model. On 2026-12-08 a single Node process at
+  ~1.1 GB pushed the 4 GB container into the OOM killer. The role sets memory
+  only at `pct create`, so a running stagista is resized by hand with
+  `pct set 114 --memory … --swap …`.
 - **Locale:** `C.UTF-8`. The template ships `LANG=C`, and under a non-UTF-8
   locale tmux shows every non-ASCII character (Claude Code's whole interface)
   as `_`.

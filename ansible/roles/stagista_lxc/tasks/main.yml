@@ -106,6 +106,10 @@
       content: "{{ lookup('ansible.builtin.template', 'claude-remote-control@.service.j2') }}"
       mode: "0644"
       owner: root
+    - path: /etc/systemd/system/claude-remote-control@.service.d/oom.conf
+      content: "{{ lookup('ansible.builtin.template', 'claude-remote-control-oom.conf.j2') }}"
+      mode: "0644"
+      owner: root
     - path: /etc/systemd/system/weekly-picks-dispatch.service
       content: "{{ lookup('ansible.builtin.template', 'weekly-picks-dispatch.service.j2') }}"
       mode: "0644"
